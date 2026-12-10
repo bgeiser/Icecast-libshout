@@ -98,7 +98,7 @@ int                 shout_connection_unref(shout_connection_t *con)
     if (con->destory)
         con->destory(con);
 
-    shout_connection_disconnect(con);
+    shout_connection_disconnect(con, NULL);
 
     free(con);
 
@@ -227,10 +227,31 @@ static shout_connection_return_state_t shout_connection_iter__socket(shout_conne
                 return SHOUT_RS_ERROR;
             }
         break;
+        case SHOUT_SOCKSTATE_TLS_VERIFIED:
+            /* Only reached when target is UNCONNECTED (shutdown path) */
+            if (con->target_socket_state == SHOUT_SOCKSTATE_UNCONNECTED) {
+                con->current_socket_state = SHOUT_SOCKSTATE_TLS_SHUTTING_DOWN;
+                return SHOUT_RS_DONE;
+            }
+            return SHOUT_RS_DONE;
+        break;
+        case SHOUT_SOCKSTATE_TLS_SHUTTING_DOWN:
+            rc = shout_tls_try_shutdown(con->tls);
+            if (rc == SHOUTERR_BUSY)
+                return SHOUT_RS_NOTNOW;
+            shout_tls_close(con->tls);
+            con->tls = NULL;
+            sock_close(con->socket);
+            con->socket = SOCK_ERROR;
+            con->current_socket_state = SHOUT_SOCKSTATE_UNCONNECTED;
+            return SHOUT_RS_DONE;
+        break;
 #else
         case SHOUT_SOCKSTATE_CONNECTED:
         case SHOUT_SOCKSTATE_TLS_CONNECTING:
         case SHOUT_SOCKSTATE_TLS_CONNECTED:
+        case SHOUT_SOCKSTATE_TLS_VERIFIED:
+        case SHOUT_SOCKSTATE_TLS_SHUTTING_DOWN:
             shout_connection_set_error(con, SHOUTERR_UNSUPPORTED);
             return SHOUT_RS_ERROR;
         break;
@@ -626,14 +647,29 @@ int                 shout_connection_connect(shout_connection_t *con, shout_t *s
 
     return SHOUTERR_SUCCESS;
 }
-int                 shout_connection_disconnect(shout_connection_t *con)
+int                 shout_connection_disconnect(shout_connection_t *con, shout_t *shout)
 {
     if (!con)
         return SHOUTERR_INSANE;
 
 #ifdef HAVE_OPENSSL
-    if (con->tls)
+    if (con->tls && shout) {
+        /* Use state machine for graceful TLS shutdown */
+        con->target_socket_state = SHOUT_SOCKSTATE_UNCONNECTED;
+        while (con->current_socket_state != SHOUT_SOCKSTATE_UNCONNECTED) {
+            int ret = shout_connection_iter(con, shout);
+            if (ret != SHOUTERR_SUCCESS && ret != SHOUTERR_RETRY)
+                break;
+            if (con->nonblocking == SHOUT_BLOCKING_NONE && ret == SHOUTERR_RETRY)
+                return SHOUTERR_BUSY;
+        }
+        return SHOUTERR_SUCCESS;
+    }
+
+    if (con->tls) {
+        shout_tls_try_shutdown(con->tls);
         shout_tls_close(con->tls);
+    }
     con->tls = NULL;
 #endif
 

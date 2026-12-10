@@ -137,6 +137,8 @@ shout_t *shout_new(void)
 
     self->request_keepalive = 1;
 
+    self->ignore_certificate = 0;
+
     return self;
 }
 
@@ -194,6 +196,8 @@ int shout_open(shout_t *self)
 
 int shout_close(shout_t *self)
 {
+    int ret;
+
     if (!self)
         return SHOUTERR_INSANE;
 
@@ -206,6 +210,10 @@ int shout_close(shout_t *self)
         self->send = NULL;
         self->close = NULL;
     }
+
+    ret = shout_connection_disconnect(self->connection, self);
+    if (ret == SHOUTERR_BUSY)
+        return self->error = SHOUTERR_BUSY;
 
     shout_connection_unref(self->connection);
     self->connection = NULL;
@@ -939,6 +947,11 @@ const char *shout_get_allowed_ciphers(shout_t *self)
         return NULL;
 
     return self->allowed_ciphers;
+}
+
+void shout_ignore_certificate(shout_t *self)
+{
+    self->ignore_certificate = 1;
 }
 
 int shout_set_client_certificate(shout_t *self, const char *certificate)

@@ -99,7 +99,8 @@ typedef enum {
     SHOUT_SOCKSTATE_CONNECTED,
     SHOUT_SOCKSTATE_TLS_CONNECTING,
     SHOUT_SOCKSTATE_TLS_CONNECTED,
-    SHOUT_SOCKSTATE_TLS_VERIFIED
+    SHOUT_SOCKSTATE_TLS_VERIFIED,
+    SHOUT_SOCKSTATE_TLS_SHUTTING_DOWN
 } shout_connect_socket_state_t;
 
 typedef enum {
@@ -255,6 +256,8 @@ struct shout {
     int aac_fl;
 
     int request_keepalive;
+
+    int ignore_certificate;
 };
 
 /* helper functions */
@@ -284,7 +287,7 @@ int                 shout_connection_set_nonblocking(shout_connection_t *con, un
 int                 shout_connection_set_wait_timeout(shout_connection_t *con, shout_t *shout, uint64_t timeout /* [ms] */);
 int                 shout_connection_get_wait_timeout_happened(shout_connection_t *con, shout_t *shout); /* returns SHOUTERR_* or > 0 for true */
 int                 shout_connection_connect(shout_connection_t *con, shout_t *shout);
-int                 shout_connection_disconnect(shout_connection_t *con);
+int                 shout_connection_disconnect(shout_connection_t *con, shout_t *shout);
 ssize_t             shout_connection_send(shout_connection_t *con, shout_t *shout, const void *buf, size_t len);
 ssize_t             shout_connection_get_sendq(shout_connection_t *con, shout_t *shout);
 int                 shout_connection_starttls(shout_connection_t *con, shout_t *shout);
@@ -299,6 +302,7 @@ typedef int (*shout_tls_callback_t)(shout_tls_t *tls, shout_event_t event, void 
 
 shout_tls_t *shout_tls_new(shout_t *self, sock_t socket);
 int          shout_tls_try_connect(shout_tls_t *tls);
+int          shout_tls_try_shutdown(shout_tls_t *tls);
 int          shout_tls_close(shout_tls_t *tls);
 ssize_t      shout_tls_read(shout_tls_t *tls, void *buf, size_t len);
 ssize_t      shout_tls_write(shout_tls_t *tls, const void *buf, size_t len);

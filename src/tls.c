@@ -44,6 +44,7 @@ struct _shout_tls {
     const char  *client_certificate;
     shout_tls_callback_t callback;
     void        *callback_userdata;
+    int          ignore_certificate;
 };
 
 static int shout_tls_emit(shout_tls_t *tls, shout_event_t event, ...)
@@ -78,6 +79,7 @@ shout_tls_t *shout_tls_new(shout_t *self, sock_t socket)
     tls->ca_file            = self->ca_file;
     tls->allowed_ciphers    = self->allowed_ciphers;
     tls->client_certificate = self->client_certificate;
+    tls->ignore_certificate = self->ignore_certificate;
 
     return tls;
 }
@@ -155,6 +157,11 @@ error:
 
 static inline int tls_check_cert(shout_tls_t *tls)
 {
+   if (tls->ignore_certificate)
+           {
+                   tls->cert_error = SHOUTERR_SUCCESS;
+                   return tls->cert_error;
+           }
     X509 *cert = SSL_get_peer_certificate(tls->ssl);
     int cert_ok = 0;
     int ret;
@@ -211,10 +218,42 @@ int shout_tls_try_connect(shout_tls_t *tls)
     return SHOUTERR_UNSUPPORTED;
 }
 
+int shout_tls_try_shutdown(shout_tls_t *tls)
+{
+    int ret;
+
+    if (!tls || !tls->ssl)
+        return SHOUTERR_SUCCESS;
+
+    ret = SSL_shutdown(tls->ssl);
+    if (ret == 1) {
+        /* Bidirectional shutdown complete */
+        return SHOUTERR_SUCCESS;
+    } else if (ret == 0) {
+        /* close_notify sent, need to call again to wait for peer's close_notify */
+        ret = SSL_shutdown(tls->ssl);
+        if (ret == 1) {
+            return SHOUTERR_SUCCESS;
+        } else if (ret < 0) {
+            tls->ssl_ret = ret;
+            if (shout_tls_recoverable(tls))
+                return SHOUTERR_BUSY;
+        }
+        /* ret == 0 again or unrecoverable error - proceed with close anyway */
+        return SHOUTERR_SUCCESS;
+    } else {
+        /* ret < 0: check if it's a recoverable error */
+        tls->ssl_ret = ret;
+        if (shout_tls_recoverable(tls))
+            return SHOUTERR_BUSY;
+        /* Unrecoverable error - proceed with close anyway */
+        return SHOUTERR_SUCCESS;
+    }
+}
+
 int shout_tls_close(shout_tls_t *tls)
 {
     if (tls->ssl) {
-        SSL_shutdown(tls->ssl);
         SSL_free(tls->ssl);
     }
     if (tls->ssl_ctx)

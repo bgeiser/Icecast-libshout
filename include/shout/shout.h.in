@@ -228,6 +228,8 @@ const char *shout_get_user(shout_t *self) SHOUT_ATTR_F_WARN_UNUSED_RESULT;
 int shout_set_password(shout_t *, const char *password);
 const char *shout_get_password(shout_t *self) SHOUT_ATTR_F_WARN_UNUSED_RESULT;
 
+void shout_ignore_certificate(shout_t *self);
+
 /* Set a client certificate for TLS connections.
  * This must be in PEM format with both cert and private key in the same file.
  * Default: none. */

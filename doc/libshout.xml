@@ -196,6 +196,14 @@
                         <term><constant>SHOUTERR_UNCONNECTED</constant></term>
                         <listitem><varname>self</varname> is not currently connected.</listitem>
                     </varlistentry>
+
+                    <varlistentry>
+                        <term><constant>SHOUTERR_BUSY</constant></term>
+                        <listitem>The TLS connection shutdown is in progress. This only occurs
+                            in non-blocking mode. The caller should call
+                            <function>shout_close</function> again until it returns
+                            <constant>SHOUTERR_SUCCESS</constant>.</listitem>
+                    </varlistentry>
                 </variablelist>
 
                 <funcsynopsis id="shout_get_connected">

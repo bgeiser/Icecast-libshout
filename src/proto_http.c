@@ -72,7 +72,8 @@ static char *shout_http_basic_authorization(shout_t *self)
 static shout_connection_return_state_t shout_parse_http_select_next_state(shout_t *self, shout_connection_t *connection, int can_reuse, shout_http_protocol_state_t state)
 {
     if (!can_reuse) {
-        shout_connection_disconnect(connection);
+        while (shout_connection_disconnect(connection, self) == SHOUTERR_BUSY)
+            ;
         shout_connection_connect(connection, self);
     }
     connection->current_message_state = SHOUT_MSGSTATE_CREATING0;
@@ -549,6 +550,10 @@ static shout_connection_return_state_t shout_parse_http_response(shout_t *self, 
                 {
                         can_reuse = 0;
                 }
+
+        /* Some HTTP/1.1 servers close an authentication challenge response. */
+        if (code == 401)
+            can_reuse = 0;
 
         if ((code == 100 || (code >= 200 && code < 300)) && connection->current_protocol_state == STATE_SOURCE) {
             httpp_destroy(parser);
