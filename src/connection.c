@@ -654,23 +654,30 @@ int                 shout_connection_disconnect(shout_connection_t *con, shout_t
 
 #ifdef HAVE_OPENSSL
     if (con->tls && shout) {
-        /* Use state machine for graceful TLS shutdown */
-        con->target_socket_state = SHOUT_SOCKSTATE_UNCONNECTED;
-        while (con->current_socket_state != SHOUT_SOCKSTATE_UNCONNECTED) {
-            int ret = shout_connection_iter(con, shout);
-            if (ret != SHOUTERR_SUCCESS && ret != SHOUTERR_RETRY)
-                break;
-            if (con->nonblocking == SHOUT_BLOCKING_NONE && ret == SHOUTERR_RETRY)
-                return SHOUTERR_BUSY;
+        /*
+         * Some Icecast deployments keep the source mounted when the client
+         * performs a graceful TLS close_notify. Drop the TCP connection
+         * immediately instead (matching abrupt process-exit behavior, which
+         * Icecast clears promptly). Keep the state machine for connecting.
+         */
+        if (con->target_socket_state != SHOUT_SOCKSTATE_UNCONNECTED ||
+            con->current_socket_state == SHOUT_SOCKSTATE_TLS_SHUTTING_DOWN) {
+            con->target_socket_state = SHOUT_SOCKSTATE_UNCONNECTED;
         }
+        shout_tls_close(con->tls);
+        con->tls = NULL;
+        if (con->socket != SOCK_ERROR)
+            sock_close(con->socket);
+        con->socket = SOCK_ERROR;
+        con->current_socket_state = SHOUT_SOCKSTATE_UNCONNECTED;
+        con->current_message_state = SHOUT_MSGSTATE_IDLE;
         return SHOUTERR_SUCCESS;
     }
 
     if (con->tls) {
-        shout_tls_try_shutdown(con->tls);
         shout_tls_close(con->tls);
+        con->tls = NULL;
     }
-    con->tls = NULL;
 #endif
 
     if (con->socket != SOCK_ERROR)
@@ -679,6 +686,7 @@ int                 shout_connection_disconnect(shout_connection_t *con, shout_t
 
     con->target_socket_state = SHOUT_SOCKSTATE_UNCONNECTED;
     con->current_socket_state = SHOUT_SOCKSTATE_UNCONNECTED;
+    con->current_message_state = SHOUT_MSGSTATE_IDLE;
 
     return SHOUTERR_SUCCESS;
 }

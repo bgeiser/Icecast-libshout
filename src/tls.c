@@ -236,8 +236,12 @@ int shout_tls_try_shutdown(shout_tls_t *tls)
             return SHOUTERR_SUCCESS;
         } else if (ret < 0) {
             tls->ssl_ret = ret;
-            if (shout_tls_recoverable(tls))
-                return SHOUTERR_BUSY;
+            if (shout_tls_recoverable(tls)) {
+                /* We already sent our close_notify. Many servers (including
+                 * Icecast) don't reliably send a close_notify back; don't
+                 * wait forever or the source stays connected server-side. */
+                return SHOUTERR_SUCCESS;
+            }
         }
         /* ret == 0 again or unrecoverable error - proceed with close anyway */
         return SHOUTERR_SUCCESS;
